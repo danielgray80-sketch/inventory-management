@@ -120,6 +120,20 @@ class CreatePurchaseOrderRequest(BaseModel):
     expected_delivery_date: str
     notes: Optional[str] = None
 
+class RestockingItem(BaseModel):
+    sku: str
+    name: str
+    recommended_qty: int
+    unit_cost: float
+    total_cost: float
+    warehouse: str
+    category: str
+
+class RestockingOrderRequest(BaseModel):
+    items: List[RestockingItem]
+    total_budget: float
+    total_cost: float
+
 # API endpoints
 @app.get("/")
 def root():
@@ -303,6 +317,63 @@ def get_monthly_trends():
     result = list(months.values())
     result.sort(key=lambda x: x['month'])
     return result
+
+@app.post("/api/orders/submit", response_model=Order)
+def submit_restocking_order(request: RestockingOrderRequest):
+    """Submit a restocking order based on demand forecast recommendations"""
+    from datetime import datetime, timedelta
+
+    # Generate unique order number: ORD-YYYY-NNNNN (where NNNNN increments)
+    existing_orders = [int(o['order_number'].split('-')[-1]) for o in orders if 'ORD-' in o['order_number']]
+    next_number = max(existing_orders) + 1 if existing_orders else 10001
+    order_number = f"ORD-2025-{next_number:05d}"
+
+    # Current date (using a fixed date for consistency in demo)
+    today = datetime.strptime("2025-09-15", "%Y-%m-%d")
+    order_date = today.strftime("%Y-%m-%d")
+
+    # Calculate delivery date (7-14 days lead time depending on quantity)
+    # Higher quantities get longer lead times
+    total_qty = sum(item.recommended_qty for item in request.items)
+    lead_days = min(7 + (total_qty // 50), 14)  # Longer lead for larger orders
+    delivery_date = (today + timedelta(days=lead_days)).strftime("%Y-%m-%d")
+
+    # Build order items list
+    order_items = [
+        {
+            "sku": item.sku,
+            "name": item.name,
+            "quantity": item.recommended_qty,
+            "unit_price": item.unit_cost,
+            "total": item.total_cost
+        }
+        for item in request.items
+    ]
+
+    # Determine primary warehouse and category from first item
+    primary_warehouse = request.items[0].warehouse if request.items else "San Francisco"
+    primary_category = request.items[0].category if request.items else "Circuit Boards"
+
+    # Create new order record
+    new_order_id = f"ord_{next_number}"
+    new_order = {
+        "id": new_order_id,
+        "order_number": order_number,
+        "customer": "Internal Restocking",  # Non-obvious: internal restocking orders show as from this customer
+        "items": order_items,
+        "status": "Submitted",  # New status for submitted restocking orders
+        "order_date": order_date,
+        "expected_delivery": delivery_date,
+        "total_value": request.total_cost,
+        "actual_delivery": None,
+        "warehouse": primary_warehouse,
+        "category": primary_category
+    }
+
+    # Add to orders list
+    orders.append(new_order)
+
+    return new_order
 
 if __name__ == "__main__":
     import uvicorn
