@@ -102,5 +102,14 @@ export const api = {
   async getPurchaseOrderByBacklogItem(backlogItemId) {
     const response = await axios.get(`${API_BASE_URL}/purchase-orders/${backlogItemId}`)
     return response.data
+  },
+
+  // NOTE: Backend endpoint not implemented yet. Expects a POST to
+  // /api/orders/submit with { budget, total_cost, items } where each
+  // item is { sku, name, current_qty, forecast_demand, recommended_qty,
+  // unit_cost, total_cost, category, warehouse }.
+  async submitRestockingOrder(orderData) {
+    const response = await axios.post(`${API_BASE_URL}/orders/submit`, orderData)
+    return response.data
   }
 }
